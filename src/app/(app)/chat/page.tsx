@@ -1,8 +1,15 @@
 'use client';
 
 import { type FormEvent, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ChatBubble } from '@/components/ava/ChatBubble';
+import { Button } from '@/components/ui/button';
 
-type Message = { role: 'user' | 'assistant'; content: string };
+type Message = {
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: Date;
+};
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -15,9 +22,14 @@ export default function ChatPage() {
     const text = input.trim();
     if (!text || loading) return;
 
-    const userMsg: Message = { role: 'user', content: text };
+    const userMsg: Message = { role: 'user', content: text, timestamp: new Date() };
     const nextHistory = [...messages, userMsg];
-    setMessages([...nextHistory, { role: 'assistant', content: '' }]);
+    const assistantPlaceholder: Message = {
+      role: 'assistant',
+      content: '',
+      timestamp: new Date(),
+    };
+    setMessages([...nextHistory, assistantPlaceholder]);
     setInput('');
     setLoading(true);
 
@@ -28,16 +40,16 @@ export default function ChatPage() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: nextHistory }),
+        body: JSON.stringify({
+          messages: nextHistory.map(({ role, content }) => ({ role, content })),
+        }),
         signal: controller.signal,
       });
 
       if (!res.ok || !res.body) {
-        const err = await res.text().catch(() => 'erreur inconnue');
-        setMessages([
-          ...nextHistory,
-          { role: 'assistant', content: `[erreur ${res.status}] ${err}` },
-        ]);
+        const errText = await res.text().catch(() => 'erreur inconnue');
+        toast.error(`Erreur ${res.status}`, { description: errText.slice(0, 200) });
+        setMessages(nextHistory);
         return;
       }
 
@@ -48,14 +60,19 @@ export default function ChatPage() {
         const { done, value } = await reader.read();
         if (done) break;
         acc += decoder.decode(value, { stream: true });
-        setMessages([...nextHistory, { role: 'assistant', content: acc }]);
+        setMessages([
+          ...nextHistory,
+          {
+            role: 'assistant',
+            content: acc,
+            timestamp: assistantPlaceholder.timestamp,
+          },
+        ]);
       }
     } catch (err) {
       if (err instanceof Error && err.name !== 'AbortError') {
-        setMessages([
-          ...nextHistory,
-          { role: 'assistant', content: `[erreur reseau] ${err.message}` },
-        ]);
+        toast.error('Erreur reseau', { description: err.message });
+        setMessages(nextHistory);
       }
     } finally {
       setLoading(false);
@@ -74,45 +91,35 @@ export default function ChatPage() {
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col p-6">
       <header className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">AVA — POC chat</h1>
-          <p className="text-sm text-neutral-500">
-            Haiku 4.5 · streaming · sans persistence · dev-only
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink dark:text-foreground">
+            AVA — POC chat
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Haiku 4.5 &middot; streaming &middot; sans persistence &middot; dev-only
           </p>
         </div>
-        <button
-          type="button"
-          onClick={reset}
-          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100"
-        >
+        <Button variant="secondary" size="sm" onClick={reset}>
           Nouvelle conversation
-        </button>
+        </Button>
       </header>
 
       <section
-        className="mb-4 flex-1 space-y-3 overflow-y-auto rounded-lg border border-neutral-200 bg-white p-4"
+        className="mb-4 flex-1 space-y-4 overflow-y-auto rounded-md border border-border bg-card p-4"
         aria-live="polite"
       >
         {messages.length === 0 ? (
-          <p className="text-sm text-neutral-400">
+          <p className="text-sm text-muted-foreground">
             Dis-moi comment tu te sens aujourd'hui, ou raconte-moi ta derniere seance.
           </p>
         ) : (
           messages.map((m, i) => (
-            <div
+            <ChatBubble
               // biome-ignore lint/suspicious/noArrayIndexKey: transient POC
               key={i}
-              className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
-            >
-              <div
-                className={
-                  m.role === 'user'
-                    ? 'max-w-[80%] rounded-2xl rounded-br-sm bg-neutral-900 px-4 py-2 text-sm text-white'
-                    : 'max-w-[80%] rounded-2xl rounded-bl-sm bg-neutral-100 px-4 py-2 text-sm text-neutral-900'
-                }
-              >
-                {m.content || (loading && i === messages.length - 1 ? '…' : '')}
-              </div>
-            </div>
+              role={m.role === 'user' ? 'user' : 'ai'}
+              content={m.content}
+              timestamp={m.timestamp}
+            />
           ))
         )}
       </section>
@@ -130,15 +137,11 @@ export default function ChatPage() {
           placeholder="Ton message… (Enter pour envoyer, Shift+Enter pour saut de ligne)"
           rows={2}
           disabled={loading}
-          className="flex-1 resize-none rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-900 focus:outline-none"
+          className="flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-sage-500 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background disabled:opacity-50"
         />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
-        >
+        <Button type="submit" variant="primary" disabled={loading || !input.trim()}>
           {loading ? '…' : 'Envoyer'}
-        </button>
+        </Button>
       </form>
     </main>
   );
