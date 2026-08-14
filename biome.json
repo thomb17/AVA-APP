@@ -18,7 +18,7 @@
       "!**/blob-report",
       "!**/playwright/.cache",
       "!**/.vercel",
-      "!**/public/**",
+      "!**/public",
       "!**/*.css"
     ]
   },
